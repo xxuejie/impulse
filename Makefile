@@ -487,7 +487,16 @@ demo-prove:
 
 MUSL_CFLAGS := $(BASE_CFLAGS) -DPAGE_SIZE=4096
 
+# musl's configure and libc++'s cmake cache bake absolute paths: after
+# the checkout moves, re-running them against the old cache fails with
+# confusing errors. Same self-heal as the flag stamps above — detect the
+# stale location and wipe (a fresh clone has no cache, so this is a no-op
+# there).
 $(MUSL_TARGET):
+	@if [ -f $(MUSL)/config.mak ] && ! grep -q "^prefix = $(MUSL)/release$$" $(MUSL)/config.mak; then \
+		echo "impulse: musl was configured at a different location — wiping release/ obj/"; \
+		rm -rf $(MUSL)/release $(MUSL)/obj; \
+	fi
 	cd $(MUSL) && \
 		CLANG=$(CLANG) \
 			BASE_CFLAGS="$(MUSL_CFLAGS)" \
@@ -513,6 +522,10 @@ $(LIBCXX_TARGET): $(MUSL_TARGET)
 	@if [ -d $(LIBCXX)/llvm_src ] && [ "$$(cat $(LIBCXX)/llvm_src/.impulse_version 2>/dev/null)" != "$(LIBCXX_VERSION)" ]; then \
 		echo "Clearing stale llvm_src (need LLVM $(LIBCXX_VERSION))"; \
 		rm -rf $(LIBCXX)/llvm_src $(LIBCXX)/build; \
+	fi
+	@if [ -f $(LIBCXX)/build/CMakeCache.txt ] && ! grep -q "^CKBLIBCXX_BINARY_DIR:STATIC=$(LIBCXX)/build$$" $(LIBCXX)/build/CMakeCache.txt; then \
+		echo "impulse: libc++ cmake cache is from a different location — wiping build/ $(LIBCXX_DIR)"; \
+		rm -rf $(LIBCXX)/build $(LIBCXX_DIR); \
 	fi
 	cd $(LIBCXX) && \
 		CLANG=$(CLANG) \
