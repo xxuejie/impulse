@@ -527,6 +527,10 @@ $(LIBCXX_TARGET): $(MUSL_TARGET)
 		echo "impulse: libc++ cmake cache is from a different location — wiping build/ $(LIBCXX_DIR)"; \
 		rm -rf $(LIBCXX)/build $(LIBCXX_DIR); \
 	fi
+	# BSD realpath (macOS) fails on a missing path: the wipe above (or a
+	# fresh clone) leaves the install dir absent, and build.sh resolves
+	# INSTALL_DIR through realpath before its own mkdir.
+	mkdir -p $(LIBCXX_DIR)
 	cd $(LIBCXX) && \
 		CLANG=$(CLANG) \
 			BASE_CFLAGS="$(BASE_CFLAGS) $(SORT_DEFINES)" \
