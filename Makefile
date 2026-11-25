@@ -387,6 +387,42 @@ build-openvm-playground: $(MUSL_TARGET) $(BUILTINS_TARGET) $(LIBCXX_TARGET) $(RU
 	$(CLANGXX) $(JOLT_CXXFLAGS) -I $(JOLT)/PerformanceTest demo/playground.cpp -c -o build/playground.o
 	$(LD) $(LDFLAGS) build/playground.o build/libJolt.a $(RUNTIME_OBJS) -o build/playground
 
+# --- External game-core guests ---------------------------------------------
+#
+# Game cores built outside this repo implement sdk/ (imp_abi.h /
+# imp_session.h / imp_hash.h) and supply a verifier-guest main. This
+# section cross-compiles such a core with the same toolchain, flags and Jolt
+# library as the first-party guests, so a session replays to the same hash
+# on every leg.
+#
+# Usage:
+#   make build-game-guest GAME_DIR=/path/to/game-core \
+#        GAME_SRCS="sim.cpp abi.cpp" GAME_MAIN=guest.cpp GAME_BIN=game_guest
+GAME_DIR  :=
+GAME_SRCS :=
+GAME_MAIN :=
+GAME_BIN  := game_guest
+GAME_INC  :=
+
+ifneq ($(GAME_DIR),)
+GAME_CORE_DIR := $(abspath $(GAME_DIR))
+GAME_OBJS := $(patsubst %.cpp,build/game/$(GAME_BIN)/%.o,$(GAME_SRCS)) \
+	build/game/$(GAME_BIN)/$(GAME_MAIN:.cpp=.o)
+GAME_CXXFLAGS := $(JOLT_CXXFLAGS) -I$(GAME_CORE_DIR) -I$(LIBCXX_DIR)/include \
+	-I sdk -I demo -I runtime $(GAME_INC)
+
+build/game/$(GAME_BIN)/%.o: $(GAME_CORE_DIR)/%.cpp
+	@mkdir -p $(dir $@)
+	$(CLANGXX) $(GAME_CXXFLAGS) -c $< -o $@
+
+build-game-guest: $(MUSL_TARGET) $(BUILTINS_TARGET) $(LIBCXX_TARGET) $(RUNTIME_OBJS) build/libJolt.a $(GAME_OBJS)
+	$(LD) $(LDFLAGS) $(GAME_OBJS) build/libJolt.a $(RUNTIME_OBJS) -o build/$(GAME_BIN)
+	$(OBJDUMP) -S build/$(GAME_BIN) --demangle > build/$(GAME_BIN)_dump.txt 2> /dev/null || true
+else
+build-game-guest:
+	@echo "impulse: GAME_DIR=<path> GAME_SRCS='a.cpp b.cpp' GAME_MAIN=main.cpp [GAME_BIN=name] required"; exit 2
+endif
+
 # Runs the recorded session through the generic verifier guest on the VM
 # (session fed via the OpenVM input stream; guest verdict must be 0).
 # PROVE=1 runs execute+prove+verify in the runner (RAM-heavy; see README).
