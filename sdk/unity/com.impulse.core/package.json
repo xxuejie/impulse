@@ -1,0 +1,11 @@
+{
+  "name": "com.impulse.core",
+  "version": "0.1.0",
+  "displayName": "Impulse Deterministic Core",
+  "description": "Unity bindings for a deterministic game core built on the impulse SDK (imp_abi.h): drive the simulation, hash state, record and replay sessions that verify identically on a zkVM.",
+  "unity": "6000.6",
+  "author": {
+    "name": "impulse"
+  },
+  "license": "MIT"
+}
