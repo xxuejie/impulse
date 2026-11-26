@@ -34,3 +34,8 @@ drives the core tick by tick via `ImpulseCoreInstance`, and
 `SerializeSession()` produces the artifact anyone can replay: native
 re-run, OpenVM execution, or a zk proof. A replay that lands on a
 different hash rejects the session (see `LoadSession`).
+
+Clients that predict do it with the same core: `SaveState()` on the server
+is the authoritative snapshot a client `RestoreState()`s into, before it
+replays its own pending inputs from that tick. A restored instance never
+records a session (`SerializeSession()` throws) — the server does.

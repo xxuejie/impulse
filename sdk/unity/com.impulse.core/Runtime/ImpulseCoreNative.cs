@@ -73,5 +73,14 @@ namespace Impulse
 
         [DllImport(DllName, EntryPoint = "imp_load_session")]
         internal static extern System.IntPtr LoadSession(byte[] bytes, uint size);
+
+        // --- state snapshot (client-side prediction) ----------------------------
+
+        [DllImport(DllName, EntryPoint = "imp_save_state")]
+        internal static extern int SaveState(System.IntPtr instance, byte[] outBytes, uint capacity,
+            out uint outSize);
+
+        [DllImport(DllName, EntryPoint = "imp_restore_state")]
+        internal static extern int RestoreState(System.IntPtr instance, byte[] bytes, uint size);
     }
 }

@@ -194,5 +194,43 @@ namespace Impulse
             if (rc != ImpulseAbi.Ok) throw new ImpulseCoreException("imp_serialize_session", rc);
             return bytes;
         }
+
+        // --- state snapshot (client-side prediction) --------------------------------
+
+        /// <summary>
+        /// The state needed to continue this match bit-identically from the
+        /// current tick — what a client restores to before replaying its
+        /// pending inputs (see <see cref="RestoreState"/>). Game-defined
+        /// layout, canonical bytes for a given tick and state.
+        /// </summary>
+        public byte[] SaveState()
+        {
+            ThrowIfDead();
+            uint size;
+            int rc = ImpulseCoreNative.SaveState(_instance, null, 0, out size);
+            if (rc != ImpulseAbi.ErrOverflow || size == 0)
+                throw new ImpulseCoreException("imp_save_state (size query)", rc == ImpulseAbi.Ok ? ImpulseAbi.ErrState : rc);
+            byte[] bytes = new byte[size];
+            uint written;
+            rc = ImpulseCoreNative.SaveState(_instance, bytes, size, out written);
+            if (rc != ImpulseAbi.Ok) throw new ImpulseCoreException("imp_save_state", rc);
+            return bytes;
+        }
+
+        /// <summary>
+        /// Re-seeds this instance from <see cref="SaveState"/> bytes (a
+        /// server's authoritative snapshot): the instance continues from the
+        /// snapshot's tick and the next command must be for a later tick. The
+        /// recorded session is discarded — <see cref="SerializeSession"/>
+        /// fails afterwards; a predicting client does not record.
+        /// </summary>
+        /// <exception cref="ImpulseCoreException">ERR_FORMAT on bytes that are not a snapshot of the same config.</exception>
+        public void RestoreState(byte[] snapshot)
+        {
+            ThrowIfDead();
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            int rc = ImpulseCoreNative.RestoreState(_instance, snapshot, (uint)snapshot.Length);
+            if (rc != ImpulseAbi.Ok) throw new ImpulseCoreException("imp_restore_state", rc);
+        }
     }
 }

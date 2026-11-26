@@ -42,9 +42,11 @@
 extern "C" {
 #endif
 
-/* Version of this ABI surface. Bump on any breaking change; hosts check
- * imp_abi_version() and refuse to load mismatches. */
-#define IMP_ABI_VERSION 1
+/* Version of this ABI surface. Bump on any breaking change and whenever
+ * an entry point is added (a host built against the new header must refuse
+ * a core that lacks it); hosts check imp_abi_version() and refuse to load
+ * mismatches. */
+#define IMP_ABI_VERSION 2
 
 /* Error codes. */
 #define IMP_OK                0
@@ -146,6 +148,27 @@ IMP_API int32_t imp_serialize_session(imp_instance *instance, void *out,
  * only if non-zero and the match is over; a mismatch is IMP_ERR_FORMAT.
  * This is the single entry the zkVM verifier guest uses. */
 IMP_API imp_instance *imp_load_session(const void *bytes, uint32_t size);
+
+/* -------------------------------------------------------------------------
+ * State snapshot (client-side prediction)
+ * ---------------------------------------------------------------------- */
+
+/* Serialize the game-defined state needed to continue the simulation
+ * bit-identically from the instance's current tick — for a client that
+ * restores to an authoritative snapshot and replays its own pending
+ * inputs. Game-defined layout, little-endian. Same overflow convention as
+ * imp_state_blob. */
+IMP_API int32_t imp_save_state(imp_instance *instance, void *out, uint32_t cap,
+                               uint32_t *out_size);
+
+/* Re-seed the instance from imp_save_state bytes: it continues from the
+ * snapshot's tick, its command bookkeeping restarts there (the next
+ * imp_push_cmd must be for a later tick) and its recorded session is
+ * discarded (imp_serialize_session fails with IMP_ERR_STATE afterwards).
+ * IMP_ERR_FORMAT on bytes that are not a snapshot of the same game config;
+ * the simulation state is then undefined. */
+IMP_API int32_t imp_restore_state(imp_instance *instance, const void *bytes,
+                                  uint32_t size);
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -9,7 +9,7 @@ namespace Impulse
     public static class ImpulseAbi
     {
         /// <summary>ABI surface version this package binds against. The native core must report the same value.</summary>
-        public const uint AbiVersion = 1;
+        public const uint AbiVersion = 2;
 
         /// <summary>All calls return this (0) on success.</summary>
         public const int Ok = 0;
