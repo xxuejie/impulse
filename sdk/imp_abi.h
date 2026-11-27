@@ -112,13 +112,16 @@ IMP_API uint32_t imp_tick(imp_instance *instance);
  * requires: 0 = match still running. */
 IMP_API int32_t imp_outcome(imp_instance *instance);
 
-/* SHA-256 over the full deterministic state at the current tick.
- * out must have 32 bytes. Matches the hash the VM replay must
- * reproduce bit-for-bit. */
+/* The game's state hash over the full deterministic state at the
+ * current tick; 32 bytes, out must have room for them. Games hash with
+ * impulse_keccak256 (sdk/imp_hash.h) so a chain can recompute it with the
+ * EVM keccak256 opcode. Matches the hash the VM replay must reproduce
+ * bit-for-bit. */
 IMP_API int32_t imp_state_hash(imp_instance *instance, uint8_t out[32]);
 
-/* SHA-256 of the initial state (tick 0, before any command). Constant
- * for the lifetime of an instance; recorded in the session envelope. */
+/* State hash of the initial state (tick 0, before any command), by the
+ * same function as imp_state_hash. Constant for the lifetime of an
+ * instance; recorded in the session envelope. */
 IMP_API int32_t imp_initial_hash(imp_instance *instance, uint8_t out[32]);
 
 /* Serialize the render-relevant state (positions, velocities, look,

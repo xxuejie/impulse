@@ -134,7 +134,8 @@ namespace Impulse
             get { ThrowIfDead(); return ImpulseCoreNative.Outcome(_instance); }
         }
 
-        /// <summary>SHA-256 over the full deterministic state at the current tick — the value a replay must reproduce bit-for-bit.</summary>
+        /// <summary>Keccak-256 over the full deterministic state at the current tick — the value a replay must reproduce bit-for-bit,
+        /// and the one an EVM contract recomputes with the keccak256 opcode.</summary>
         public byte[] GetStateHash()
         {
             ThrowIfDead();
@@ -144,7 +145,7 @@ namespace Impulse
             return hash;
         }
 
-        /// <summary>SHA-256 of the initial state (tick 0). Constant for the instance's lifetime.</summary>
+        /// <summary>Keccak-256 of the initial state (tick 0). Constant for the instance's lifetime.</summary>
         public byte[] GetInitialHash()
         {
             ThrowIfDead();

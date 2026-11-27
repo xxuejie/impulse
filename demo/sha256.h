@@ -1,6 +1,10 @@
-// impulse: SHA-256 (FIPS 180-4), used by guests on builds without the
-// OpenVM sha256 custom instruction (native reference builds) and as a
-// cross-check of the custom instruction on VM builds.
+// impulse: SHA-256 (FIPS 180-4), the first-party demos' state hash. On builds
+// without the OpenVM sha256 custom instruction (native reference builds) this
+// is the hash; on VM builds it is the cross-check of the custom instruction.
+//
+// Game cores do not use this: their state root is keccak256, from
+// sdk/imp_hash.h, the one hash the SDK carries. Each header implements one
+// algorithm, so a guest that includes both compiles.
 //
 // Compact public-domain-style implementation; only ever hashed small
 // state blobs (< a few KiB).

@@ -1,101 +1,141 @@
-// impulse/sdk: SHA-256 (FIPS 180-4) for deterministic state hashing.
-// Host-side SDK copy of demo/sha256.h (kept header-only so native .so,
-// guest ELF and engine plugins all hash identically); used on builds
-// without the OpenVM sha256 custom instruction (native reference builds)
-// and as a cross-check of the custom instruction on VM builds.
+// impulse/sdk: the hash for deterministic state hashing, header-only so the
+// native .so, the guest ELF and engine plugins all hash identically.
 //
-// Compact public-domain-style implementation; only ever hashed small
-// state blobs (< a few KiB).
+//   impulse_keccak256  Keccak-256 with the original Keccak padding (0x01 .. 0x80),
+//                     the hash Ethereum calls keccak256 and recomputes with an EVM
+//                     opcode: the one game state hashes use, so a chain can check
+//                     a session's claims without a second hash in the protocol.
+//                     NOT NIST SHA3-256, whose padding byte differs.
+//
+// The first-party demos keep their own SHA-256 (demo/sha256.h); a game that
+// needs another hash (a BLAKE, say) adds it here, next to this one.
+//
+// Compact public-domain-style implementation of integer arithmetic only;
+// only ever applied to small state blobs (< a few KiB).
 
 #pragma once
 
 #include <stdint.h>
 #include <string.h>
 
-static const uint32_t impulse_sha256_k[64] =
+// ---------------------------------------------------------------------------
+// Keccak-256: sponge with rate 1088 bits (136 bytes), capacity 512,
+// Keccak-f[1600] with 24 rounds, multi-rate padding 0x01 ... 0x80.
+// Lanes are loaded and stored byte by byte (little-endian), so the code
+// assumes nothing about alignment or the host's byte order.
+// ---------------------------------------------------------------------------
+
+static const uint64_t impulse_keccak_rc[24] =
 {
-	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
-	0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-	0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
-	0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-	0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-	0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3,
-	0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5,
-	0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-	0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+	0x0000000000000001ULL, 0x0000000000008082ULL, 0x800000000000808aULL, 0x8000000080008000ULL,
+	0x000000000000808bULL, 0x0000000080000001ULL, 0x8000000080008081ULL, 0x8000000000008009ULL,
+	0x000000000000008aULL, 0x0000000000000088ULL, 0x0000000080008009ULL, 0x000000008000000aULL,
+	0x000000008000808bULL, 0x800000000000008bULL, 0x8000000000008089ULL, 0x8000000000008003ULL,
+	0x8000000000008002ULL, 0x8000000000000080ULL, 0x000000000000800aULL, 0x800000008000000aULL,
+	0x8000000080008081ULL, 0x8000000000008080ULL, 0x0000000080000001ULL, 0x8000000080008008ULL
 };
 
-static inline uint32_t impulse_sha256_rotr(uint32_t x, uint32_t n) { return (x >> n) | (x << (32 - n)); }
-
-static inline void impulse_sha256_block(uint32_t h[8], const unsigned char p[64])
+// Rho offsets by lane index x + 5 * y.
+static const unsigned char impulse_keccak_rho[25] =
 {
-	uint32_t w[64];
-	for (int i = 0; i < 16; i++)
-		w[i] = ((uint32_t)p[i * 4] << 24) | ((uint32_t)p[i * 4 + 1] << 16)
-			| ((uint32_t)p[i * 4 + 2] << 8) | (uint32_t)p[i * 4 + 3];
-	for (int i = 16; i < 64; i++)
-	{
-		uint32_t s0 = impulse_sha256_rotr(w[i - 15], 7) ^ impulse_sha256_rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-		uint32_t s1 = impulse_sha256_rotr(w[i - 2], 17) ^ impulse_sha256_rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-		w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-	}
+	 0,  1, 62, 28, 27,
+	36, 44,  6, 55, 20,
+	 3, 10, 43, 25, 39,
+	41, 45, 15, 21,  8,
+	18,  2, 61, 56, 14
+};
 
-	uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
-	uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
-
-	for (int i = 0; i < 64; i++)
-	{
-		uint32_t S1 = impulse_sha256_rotr(e, 6) ^ impulse_sha256_rotr(e, 11) ^ impulse_sha256_rotr(e, 25);
-		uint32_t ch = (e & f) ^ (~e & g);
-		uint32_t t1 = hh + S1 + ch + impulse_sha256_k[i] + w[i];
-		uint32_t S0 = impulse_sha256_rotr(a, 2) ^ impulse_sha256_rotr(a, 13) ^ impulse_sha256_rotr(a, 22);
-		uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
-		uint32_t t2 = S0 + maj;
-
-		hh = g; g = f; f = e; e = d + t1;
-		d = c; c = b; b = a; a = t1 + t2;
-	}
-
-	h[0] += a; h[1] += b; h[2] += c; h[3] += d;
-	h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+static inline uint64_t impulse_keccak_rotl(uint64_t x, unsigned n)
+{
+	return n == 0 ? x : (x << n) | (x >> (64 - n));
 }
 
-static inline void impulse_sha256(const unsigned char* data, size_t len, unsigned char out[32])
+static inline void impulse_keccak_f(uint64_t a[25])
 {
-	uint32_t h[8] =
+	for (int round = 0; round < 24; ++round)
 	{
-		0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-		0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
-	};
-
-	size_t full = len / 64;
-	for (size_t i = 0; i < full; i++)
-		impulse_sha256_block(h, data + i * 64);
-
-	unsigned char last[128];
-	size_t rem = len - full * 64;
-	memcpy(last, data + full * 64, rem);
-	last[rem] = 0x80;
-	size_t blocks = (rem >= 56) ? 2 : 1;
-	memset(last + rem + 1, 0, 128 - rem - 1 - 8); // also clears into a possible second block
-	uint64_t bits = (uint64_t)len * 8;
-	for (int i = 0; i < 8; i++)
-		last[blocks * 64 - 1 - i] = (unsigned char)(bits >> (8 * i));
-	for (size_t i = 0; i < blocks; i++)
-		impulse_sha256_block(h, last + i * 64);
-
-	for (int i = 0; i < 8; i++)
-	{
-		out[i * 4] = (unsigned char)(h[i] >> 24);
-		out[i * 4 + 1] = (unsigned char)(h[i] >> 16);
-		out[i * 4 + 2] = (unsigned char)(h[i] >> 8);
-		out[i * 4 + 3] = (unsigned char)h[i];
+		// theta
+		uint64_t c[5];
+		for (int x = 0; x < 5; ++x)
+			c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20];
+		for (int x = 0; x < 5; ++x)
+		{
+			uint64_t d = c[(x + 4) % 5] ^ impulse_keccak_rotl(c[(x + 1) % 5], 1);
+			for (int y = 0; y < 5; ++y)
+				a[x + 5 * y] ^= d;
+		}
+		// rho + pi: B[y][(2x + 3y) mod 5] = rot(A[x][y], r[x][y])
+		uint64_t b[25];
+		for (int x = 0; x < 5; ++x)
+			for (int y = 0; y < 5; ++y)
+				b[y + 5 * ((2 * x + 3 * y) % 5)] = impulse_keccak_rotl(a[x + 5 * y], impulse_keccak_rho[x + 5 * y]);
+		// chi
+		for (int y = 0; y < 25; y += 5)
+			for (int x = 0; x < 5; ++x)
+				a[x + y] = b[x + y] ^ (~b[(x + 1) % 5 + y] & b[(x + 2) % 5 + y]);
+		// iota
+		a[0] ^= impulse_keccak_rc[round];
 	}
+}
+
+static inline void impulse_keccak_absorb(uint64_t a[25], const unsigned char *block)
+{
+	for (int i = 0; i < 17; ++i) // 136-byte rate = 17 lanes
+	{
+		uint64_t lane = 0;
+		for (int j = 0; j < 8; ++j)
+			lane |= (uint64_t)block[i * 8 + j] << (8 * j);
+		a[i] ^= lane;
+	}
+	impulse_keccak_f(a);
+}
+
+static inline void impulse_keccak256(const unsigned char *data, size_t len, unsigned char out[32])
+{
+	uint64_t a[25];
+	for (int i = 0; i < 25; ++i)
+		a[i] = 0;
+
+	const size_t rate = 136;
+	size_t full = len / rate;
+	for (size_t i = 0; i < full; ++i)
+		impulse_keccak_absorb(a, data + i * rate);
+
+	// Original Keccak padding: 0x01 after the message, zeros, and 0x80 in the
+	// last byte of the block (both in one byte when the message fills the block
+	// but for its last byte).
+	unsigned char block[136];
+	size_t rem = len - full * rate;
+	memcpy(block, data + full * rate, rem);
+	memset(block + rem, 0, rate - rem);
+	block[rem] ^= 0x01;
+	block[rate - 1] ^= 0x80;
+	impulse_keccak_absorb(a, block);
+
+	for (int i = 0; i < 4; ++i)
+		for (int j = 0; j < 8; ++j)
+			out[i * 8 + j] = (unsigned char)(a[i] >> (8 * j));
+}
+
+// Checks the implementation against the canonical Keccak-256 vectors (the empty
+// string and "abc"). Returns 1 when both match. Every build target runs this once
+// before trusting a hash: the native test binary, and the guest as its first check.
+static inline int impulse_keccak256_selftest(void)
+{
+	static const unsigned char kEmpty[32] =
+	{
+		0xc5, 0xd2, 0x46, 0x01, 0x86, 0xf7, 0x23, 0x3c, 0x92, 0x7e, 0x7d, 0xb2, 0xdc, 0xc7, 0x03, 0xc0,
+		0xe5, 0x00, 0xb6, 0x53, 0xca, 0x82, 0x27, 0x3b, 0x7b, 0xfa, 0xd8, 0x04, 0x5d, 0x85, 0xa4, 0x70
+	};
+	static const unsigned char kAbc[32] =
+	{
+		0x4e, 0x03, 0x65, 0x7a, 0xea, 0x45, 0xa9, 0x4f, 0xc7, 0xd4, 0x7b, 0xa8, 0x26, 0xc8, 0xd6, 0x67,
+		0xc0, 0xd1, 0xe6, 0xe3, 0x3a, 0x64, 0xa0, 0x36, 0xec, 0x44, 0xf5, 0x8f, 0xa1, 0x2d, 0x6c, 0x45
+	};
+	unsigned char h[32];
+	impulse_keccak256((const unsigned char *)"", 0, h);
+	if (memcmp(h, kEmpty, 32) != 0)
+		return 0;
+	impulse_keccak256((const unsigned char *)"abc", 3, h);
+	return memcmp(h, kAbc, 32) == 0;
 }
