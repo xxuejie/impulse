@@ -10,7 +10,10 @@ jobs:
   # Replays the committed golden session natively (headless) and checks
   # the recorded hash + blob.
   native-golden:
-    runs-on: ubuntu-latest
+    # Pinned: the toolchain step adds apt.llvm.org's repo for one Ubuntu codename
+    # (noble = 24.04) and installs clang-22 from it; ubuntu-latest moved to 26.04,
+    # whose own clang-22 packages conflict with the noble ones (apt exit 100).
+    runs-on: ubuntu-24.04
     env:
       CLANG: clang-22
     steps:
@@ -60,7 +63,7 @@ jobs:
   # Toolchain matches the dev box (clang 22) — the pinned libc++ sources
   # (22.1.8) do not build with Ubuntu's stock clang 18.
   vm-golden:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       CLANG: clang-22
     steps:
