@@ -80,7 +80,10 @@ SORT_DEFINES := -D_LIBCPP_SORT_NO_BITSET_PARTITION
 # GUEST_TRACE=1 adds a syscall trace to the guest runtime
 # (runtime/guest_syscalls.c): every syscall number on entry to the hijack, and
 # the one about to fall through to the real ecall, which is the only way a
-# guest dies with exit code 2 besides an UNIMP instruction.
+# guest dies with exit code 2 besides an UNIMP instruction. (Float libm rounding
+# used to need a libcall workaround here: the F-extension AIR truncated only, so
+# clang's inlined floorf (fcvt.w.s rdn) was UNIMP. openvm-floating 66584f0
+# implements every rounding mode; the arena guest still probes floorf/ceilf.)
 GUEST_TRACE_FLAGS := $(if $(GUEST_TRACE),-DGUEST_TRACE_SYSCALLS,)
 
 CXXFLAGS := \
