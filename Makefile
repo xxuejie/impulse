@@ -77,6 +77,12 @@ LDFLAGS += --error-limit=0
 JOLT_DEFINES := -DJPH_PLATFORM_BLUE
 SORT_DEFINES := -D_LIBCPP_SORT_NO_BITSET_PARTITION
 
+# GUEST_TRACE=1 adds a syscall trace to the guest runtime
+# (runtime/guest_syscalls.c): every syscall number on entry to the hijack, and
+# the one about to fall through to the real ecall, which is the only way a
+# guest dies with exit code 2 besides an UNIMP instruction.
+GUEST_TRACE_FLAGS := $(if $(GUEST_TRACE),-DGUEST_TRACE_SYSCALLS,)
+
 CXXFLAGS := \
   -Wall -Werror \
   -std=c++17 \
@@ -114,7 +120,7 @@ build/atomic_stubs.o: runtime/atomic_stubs.c
 
 build/guest_syscalls.o: runtime/guest_syscalls.c
 	@mkdir -p build
-	$(CLANG) $(BASE_CFLAGS) -nostdinc -isystem $(MUSL)/release/include -c $< -o $@
+	$(CLANG) $(BASE_CFLAGS) $(GUEST_TRACE_FLAGS) -nostdinc -isystem $(MUSL)/release/include -c $< -o $@
 
 build-openvm: $(MUSL_TARGET) $(BUILTINS_TARGET) $(LIBCXX_TARGET) $(RUNTIME_OBJS)
 	$(CLANGXX) $(CXXFLAGS) demo/hello.cpp -c -o build/hello.o

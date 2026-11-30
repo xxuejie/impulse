@@ -164,6 +164,20 @@ static long guest_ioctl(struct guest_syscall_context *ctx)
 long __ckb_hijack_syscall(long n, long a, long b, long c, long d, long e, long f, int *processed)
 {
 	struct guest_syscall_context ctx = { n, a, b, c, d, e, f, processed };
+	// GUEST_TRACE=1: every syscall number on entry
+#ifdef GUEST_TRACE_SYSCALLS
+	{
+		char buf[24];
+		int i = (int)sizeof(buf);
+		unsigned long v = (unsigned long)n;
+		buf[--i] = '\n'; buf[--i] = 0;
+		do { buf[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+		buf[--i] = ' ';
+		buf[--i] = 'l'; buf[--i] = 'l'; buf[--i] = 'a'; buf[--i] = 'c'; buf[--i] = 's'; buf[--i] = 'y'; buf[--i] = 's'; buf[--i] = ' ';
+		buf[--i] = 't'; buf[--i] = 'n'; buf[--i] = 'e'; buf[--i] = 's'; buf[--i] = 'e'; buf[--i] = 'r'; buf[--i] = 'c'; buf[--i] = ' ';
+		openvm_print(buf + i, (uint32_t)(sizeof(buf) - 1 - i));
+	}
+#endif
 
 	if (n == SYS_brk)
 	{
@@ -230,6 +244,24 @@ long __ckb_hijack_syscall(long n, long a, long b, long c, long d, long e, long f
 		*((int *)ctx.a) = 0;
 		return 0;
 	}
+
+#ifdef GUEST_TRACE_SYSCALLS
+	/* GUEST_TRACE=1: the syscall about to fall through to the real ecall,
+	 * which traps on OpenVM with exit code 2. */
+	{
+		char buf[32];
+		int i = (int)sizeof(buf);
+		unsigned long v = (unsigned long)n;
+		buf[--i] = '\n'; buf[--i] = 0;
+		do { buf[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+		buf[--i] = ' '; buf[--i] = 'l'; buf[--i] = 'l'; buf[--i] = 'a'; buf[--i] = 'c'; buf[--i] = 's'; buf[--i] = 'y'; buf[--i] = 's'; buf[--i] = ' ';
+		buf[--i] = 'l'; buf[--i] = 'd'; buf[--i] = 'e'; buf[--i] = 'h'; buf[--i] = 'n'; buf[--i] = 'a'; buf[--i] = 'd'; buf[--i] = 'n'; buf[--i] = 'U'; buf[--i] = ' ';
+		buf[--i] = ':'; buf[--i] = 't'; buf[--i] = 's'; buf[--i] = 'y'; buf[--i] = 's'; buf[--i] = ' ';
+		buf[--i] = 't'; buf[--i] = 'u'; buf[--i] = 'e'; buf[--i] = 's'; buf[--i] = 't'; buf[--i] = ' '; buf[--i] = ':'; buf[--i] = 't'; buf[--i] = 'u'; buf[--i] = 'e'; buf[--i] = 's'; buf[--i] = 'g'; buf[--i] = 'e'; buf[--i] = 't'; buf[--i] = ' ';
+		buf[--i] = ':'; buf[--i] = 't'; buf[--i] = 'n'; buf[--i] = 'e'; buf[--i] = 'l'; buf[--i] = 'l'; buf[--i] = 'a'; buf[--i] = 'v'; buf[--i] = 's'; buf[--i] = ' '; buf[--i] = ':';
+		openvm_print(buf + i, (uint32_t)(sizeof(buf) - 1 - i));
+	}
+#endif
 
 	return -1;
 }
