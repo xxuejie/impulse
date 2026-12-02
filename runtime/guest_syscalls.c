@@ -129,6 +129,16 @@ static long guest_mmap(struct guest_syscall_context *ctx)
 		/* arena exhausted: behave like the stock hijack */
 #ifdef GUEST_TRACE_SYSCALLS
 		openvm_print("mmap: arena exhausted\n", 22);
+		{
+			char b[64]; int i = sizeof(b); unsigned long v = (unsigned long)len;
+			b[--i] = 0; b[--i] = '\n';
+			do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+			b[--i] = ' '; b[--i] = '='; b[--i] = 'n'; b[--i] = 'e'; b[--i] = 'l';
+			v = (unsigned long)start;
+			do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+			b[--i] = ' '; b[--i] = '@'; b[--i] = 'p'; b[--i] = 'a'; b[--i] = 'm'; b[--i] = ' ';
+			openvm_print(b + i, (uint32_t)(sizeof(b) - 1 - i));
+		}
 #endif
 		return -1;
 	}
@@ -141,6 +151,18 @@ static long guest_mmap(struct guest_syscall_context *ctx)
 	 * must hold — re-verify if the allocator changes. Zeroing here cost
 	 * ~2.9% of total guest instructions on the M2 pyramid profile. */
 	g_mmap_cursor = end;
+#ifdef GUEST_TRACE_SYSCALLS
+	{
+		char b[64]; int i = sizeof(b); unsigned long v = (unsigned long)len;
+		b[--i] = 0; b[--i] = '\n';
+		do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+		b[--i] = ' '; b[--i] = '='; b[--i] = 'n'; b[--i] = 'e'; b[--i] = 'l';
+		v = (unsigned long)start;
+		do { b[--i] = (char)('0' + v % 10); v /= 10; } while (v);
+		b[--i] = ' '; b[--i] = '@'; b[--i] = 'p'; b[--i] = 'a'; b[--i] = 'm'; b[--i] = ' ';
+		openvm_print(b + i, (uint32_t)(sizeof(b) - 1 - i));
+	}
+#endif
 	return start;
 }
 
