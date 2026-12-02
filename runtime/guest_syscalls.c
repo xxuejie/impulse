@@ -105,9 +105,19 @@ static long guest_mmap(struct guest_syscall_context *ctx)
 
 	/* Only plain anonymous mappings are supported. */
 	if (addr != 0 || fd != -1 || (flags & MAP_FIXED) != 0 || (flags & MAP_ANON) == 0)
+	{
+#ifdef GUEST_TRACE_SYSCALLS
+		openvm_print("mmap: unsupported args\n", 23);
+#endif
 		return -1;
+	}
 	if (len <= 0 || len > (long)GUEST_MMAP_ARENA_SIZE)
+	{
+#ifdef GUEST_TRACE_SYSCALLS
+		openvm_print("mmap: bad len\n", 14);
+#endif
 		return -1;
+	}
 
 	if (g_mmap_cursor == 0)
 		g_mmap_cursor = guest_page_align_up((long)GUEST_MMAP_ARENA_START);
@@ -115,7 +125,13 @@ static long guest_mmap(struct guest_syscall_context *ctx)
 	long start = guest_page_align_up(g_mmap_cursor);
 	long end = start + guest_page_align_up(len);
 	if (end > (long)GUEST_MMAP_ARENA_START + (long)GUEST_MMAP_ARENA_SIZE)
-		return -1; /* arena exhausted: behave like the stock hijack */
+	{
+		/* arena exhausted: behave like the stock hijack */
+#ifdef GUEST_TRACE_SYSCALLS
+		openvm_print("mmap: arena exhausted\n", 22);
+#endif
+		return -1;
+	}
 
 	/* No memset: anonymous mmap must read as zeros, and it does — guest
 	 * RAM starts zeroed (verified with a probe) and arena addresses are
