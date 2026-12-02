@@ -31,8 +31,8 @@ openvm-sha2-transpiler = { git = "https://github.com/xxuejie/openvm.git", rev = 
 openvm-sha2-circuit = { git = "https://github.com/xxuejie/openvm.git", rev = "2c97976209bdb06c994990581a3b64ab53d1e3f1", default-features = false }
 
 # RISC-V F extension (zfinx / F mode only). From openvm-floating git.
-openvm-rv32f-transpiler = { git = "https://github.com/xxuejie/openvm-floating.git", rev = "66584f0290f2ab5b8b3a2c381009cdf077766024", optional = true }
-openvm-rv32f-circuit = { git = "https://github.com/xxuejie/openvm-floating.git", rev = "66584f0290f2ab5b8b3a2c381009cdf077766024", optional = true }
+openvm-rv32f-transpiler = { git = "https://github.com/xxuejie/openvm-floating.git", rev = "f1f8d932e562046c36e071fe3b2c4b049dfee855", optional = true }
+openvm-rv32f-circuit = { git = "https://github.com/xxuejie/openvm-floating.git", rev = "f1f8d932e562046c36e071fe3b2c4b049dfee855", optional = true }
 
 # STARK backend (BabyBear / Poseidon2).
 openvm-stark-sdk = { git = "https://github.com/openvm-org/stark-backend.git", tag = "v2.0.0" }
