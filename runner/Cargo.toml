@@ -39,6 +39,7 @@ openvm-stark-sdk = { git = "https://github.com/openvm-org/stark-backend.git", ta
 
 # Host-side helpers.
 eyre = "0.6"
+libc = "0.2"
 tracing = "0.1"
 tracing-subscriber = "0.3"
 sha2 = "0.10"

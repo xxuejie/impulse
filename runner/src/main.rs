@@ -38,7 +38,7 @@ compile_error!("`zfinx` and `f` are mutually exclusive");
 use eyre::Context;
 use openvm_circuit::arch::hasher::poseidon2::vm_poseidon2_hasher;
 use openvm_circuit::arch::vm::{
-    verify_segments, ContinuationVmProver, ContinuationVmProof, VirtualMachine, VmInstance,
+    verify_segments, ContinuationVmProof, VirtualMachine, VmInstance,
 };
 use openvm_circuit::arch::{execution_mode::InstructionInfo, Streams, VmExecutor};
 use openvm_instructions::exe::VmExe;
@@ -137,13 +137,50 @@ fn prove_guest(exe: VmExe<F>, streams: Streams<F>) -> eyre::Result<ProofFile> {
         .with_context(|| "VM keygen failed")?;
     let vk = pk.get_vk().clone();
 
+    let exe = std::sync::Arc::new(exe);
     let cached_program_trace = vm.commit_program_on_device(&exe.program);
-    let mut instance = VmInstance::new(vm, std::sync::Arc::new(exe), cached_program_trace)
+    let mut instance = VmInstance::new(vm, exe.clone(), cached_program_trace)
         .with_context(|| "failed to create proving instance")?;
 
+    // The metered pass is the plain interpreter (seconds): it cuts the run into
+    // segments and counts instructions, so the job size is known before the long part.
+    let (segments, _) = {
+        let metered_ctx = instance.vm.build_metered_ctx(&exe);
+        let metered = instance
+            .vm
+            .metered_interpreter(&exe)
+            .with_context(|| "metered interpreter failed")?;
+        metered
+            .execute_metered(streams.clone(), metered_ctx)
+            .with_context(|| "metered execution failed")?
+    };
+    let total_insns: u64 = segments.iter().map(|segment| segment.num_insns).sum();
+    let segment_count = segments.len();
+    println!(
+        "prove:      {segment_count} segment{s}, {total_insns} instructions",
+        s = if segment_count == 1 { "" } else { "s" }
+    );
+    let mut last = std::time::Instant::now();
+    let started = last;
     let proof = instance
-        .prove(streams)
+        .prove_continuations(streams, |seg_idx, _ctx| {
+            // Called before each segment is proven: the previous one just finished.
+            if seg_idx > 0 {
+                println!(
+                    "prove:      segment {}/{segment_count} proven in {:.1}s (cumulative {:.1}s)",
+                    seg_idx,
+                    last.elapsed().as_secs_f64(),
+                    started.elapsed().as_secs_f64()
+                );
+            }
+            last = std::time::Instant::now();
+        })
         .with_context(|| "proving failed")?;
+    println!(
+        "prove:      segment {segment_count}/{segment_count} proven in {:.1}s (cumulative {:.1}s)",
+        last.elapsed().as_secs_f64(),
+        started.elapsed().as_secs_f64()
+    );
 
     Ok(ProofFile {
         magic: *PROOF_MAGIC,
@@ -195,7 +232,15 @@ fn verify_proof_artifact(file: &ProofFile) -> eyre::Result<u32> {
 // ---------------------------------------------------------------------------
 
 fn main() -> eyre::Result<()> {
-    tracing_subscriber::fmt::init();
+    // Default to warnings; RUST_LOG=info adds openvm's own per-segment spans
+    // (prove_segment / total_proof) to the runner's progress lines.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+        )
+        .with_span_events(tracing_subscriber::fmt::format::FmtSpan::CLOSE)
+        .init();
 
     let args: Vec<String> = std::env::args().collect();
 
@@ -375,7 +420,7 @@ fn main() -> eyre::Result<()> {
             ));
         }
 
-        // Read peak memory from /proc/self/status
+        // Peak memory: VmPeak from /proc (Linux) or getrusage's maxrss (macOS, in bytes there).
         let vm_peak_kb: u64 = std::fs::read_to_string("/proc/self/status")
             .ok()
             .and_then(|s| {
@@ -383,7 +428,18 @@ fn main() -> eyre::Result<()> {
                     .find(|l| l.starts_with("VmPeak:"))
                     .and_then(|l| l.split_whitespace().nth(1).and_then(|n| n.parse().ok()))
             })
-            .unwrap_or(0);
+            .unwrap_or_else(|| {
+                let mut usage = libc::rusage { ..unsafe { std::mem::zeroed() } };
+                // SAFETY: getrusage writes into the provided rusage struct.
+                unsafe {
+                    libc::getrusage(libc::RUSAGE_SELF, &mut usage);
+                }
+                if cfg!(target_os = "macos") {
+                    (usage.ru_maxrss as u64) / 1024
+                } else {
+                    usage.ru_maxrss as u64
+                }
+            });
         let vm_peak_gb = vm_peak_kb as f64 / 1_048_576.0;
         println!(
             "prove:      {prove_secs:.2}s (peak memory: {vm_peak_gb:.1} GB)"
