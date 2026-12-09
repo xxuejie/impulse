@@ -121,5 +121,5 @@ Future work (proving economics, circuit ideas): `docs/future.md`.
 
 ## Credits
 
-Built on [OpenVM](https://github.com/openvm-org/openvm), the zkVM engine
-(MIT). Physics by JoltPhysics (MIT).
+Built on [OpenVM](https://github.com/openvm-org/openvm), the zkVM engine.
+Physics by [JoltPhysics](https://github.com/jrouwe/JoltPhysics).
