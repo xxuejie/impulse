@@ -791,6 +791,7 @@ dependencies = [
  "derive_more 2.1.1",
  "eyre",
  "hex",
+ "libc",
  "openvm-circuit",
  "openvm-circuit-derive",
  "openvm-cpu-backend",
