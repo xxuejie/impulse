@@ -121,8 +121,5 @@ Future work (proving economics, circuit ideas): `docs/future.md`.
 
 ## Credits
 
-The runtime pattern (musl + libc++ + compiler-rt for OpenVM guests), the
-host runner, and the profiler are adapted from
-[ray-tracer-on-openvm](https://github.com/xxuejie/ray-tracer-on-openvm)
-by Xuejie Xiao (MIT). Physics by JoltPhysics (MIT). The float pipeline
-comes from [openvm-floating](https://github.com/xxuejie/openvm-floating).
+Built on [OpenVM](https://github.com/openvm-org/openvm), the zkVM engine
+(MIT). Physics by JoltPhysics (MIT).
