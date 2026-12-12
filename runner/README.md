@@ -166,17 +166,16 @@ with `cuda`**:
 
 Measured on `arena_guest` (`zfinx`, `tbo-arena-core 0.2.0`) with
 `arena_20261203-052739_Player1Wins.bin` (**2,050 ticks @ 60 Hz, 4,100
-commands, 405,503,412 guest instructions**; host RSS `VmHWM` stays at
-~0.9–1.1 GB across all GPU runs):
+commands, 405,503,412 guest instructions**):
 
-| Backend | `--max-memory-gib` | Segments | Proving Time | Throughput | Peak VRAM | Proof Size | CPU Verify |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| CPU (i5-11500, 6c/12t) | 15.0 | 77 | ~4 h | ~28k instr/s | — | 15.6 MB | 0.87 s |
-| RTX 4060 Ti 16 GB | 4.0 | 191 | 276.4 s (4m 36s) | ~1.47M instr/s | 4.79 GiB | 26.1 MB | 2.24 s |
-| RTX 4060 Ti 16 GB | 6.0 | 129 | 264.1 s (4m 24s) | ~1.54M instr/s | 6.19 GiB | 20.6 MB | 1.59 s |
-| RTX 4060 Ti 16 GB | 8.0 | 96 | 240.3 s (4m 00s) | ~1.69M instr/s | 7.86 GiB | 17.2 MB | 1.25 s |
-| **RTX 4060 Ti 16 GB** | **10.0** | **80** | **238.0 s (3m 58s)** | **~1.70M instr/s** | **9.74 GiB** | **15.9 MB** | **0.90 s** |
-| RTX 4060 Ti 16 GB | 13.0 | 64 | 248.0 s (4m 08s) | ~1.63M instr/s | 13.00 GiB | 14.6 MB | 0.92 s |
+| Backend | `--max-memory-gib` | Segments | Proving Time | Throughput | Peak VRAM | Host RSS | Proof Size | CPU Verify |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| CPU (i5-11500, 6c/12t) | 15.0 | 77 | ~4 h | ~28k instr/s | — | ~50 GB | 15.6 MB | 0.87 s |
+| RTX 4060 Ti 16 GB | 4.0 | 191 | 276.4 s (4m 36s) | ~1.47M instr/s | 4.79 GiB | 0.9 GB | 26.1 MB | 2.24 s |
+| RTX 4060 Ti 16 GB | 6.0 | 129 | 264.1 s (4m 24s) | ~1.54M instr/s | 6.19 GiB | 1.0 GB | 20.6 MB | 1.59 s |
+| RTX 4060 Ti 16 GB | 8.0 | 96 | 240.3 s (4m 00s) | ~1.69M instr/s | 7.86 GiB | 1.1 GB | 17.2 MB | 1.25 s |
+| **RTX 4060 Ti 16 GB** | **10.0** | **80** | **238.0 s (3m 58s)** | **~1.70M instr/s** | **9.74 GiB** | **~1.1 GB** | **15.9 MB** | **0.90 s** |
+| RTX 4060 Ti 16 GB | 13.0 | 64 | 248.0 s (4m 08s) | ~1.63M instr/s | 13.00 GiB | ~1.2 GB | 14.6 MB | 0.92 s |
 
 Per-segment breakdown on a representative physics segment (segment 5,
 `2.82 s` total at `10.0 GiB`):
