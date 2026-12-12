@@ -9,11 +9,20 @@ codegen-units = 1
 lto = "fat"
 
 [features]
-# Pick exactly one via --features. Mutually exclusive (enforced in main.rs).
+# Pick exactly one ISA feature via --features. Mutually exclusive (enforced in main.rs).
 default = ["softfloat"]
 softfloat = []
 zfinx  = ["dep:openvm-rv32f-transpiler", "dep:openvm-rv32f-circuit"]
 f      = ["dep:openvm-rv32f-transpiler", "dep:openvm-rv32f-circuit"]
+# Optional GPU proving backend (can be combined with any ISA feature above).
+cuda = [
+    "openvm-circuit/cuda",
+    "openvm-rv32im-circuit/cuda",
+    "openvm-sha2-circuit/cuda",
+    "dep:openvm-circuit-primitives",
+    "dep:openvm-cuda-backend",
+    "dep:openvm-cuda-common",
+]
 
 [dependencies]
 # OpenVM core from fork (includes profiling hook patch).
@@ -25,6 +34,9 @@ openvm-rv32im-transpiler = { git = "https://github.com/xxuejie/openvm.git", rev 
 openvm-rv32im-circuit = { git = "https://github.com/xxuejie/openvm.git", rev = "2c97976209bdb06c994990581a3b64ab53d1e3f1", default-features = false }
 openvm-stark-backend = { git = "https://github.com/openvm-org/stark-backend.git", tag = "v2.0.0", default-features = false }
 openvm-cpu-backend = { git = "https://github.com/openvm-org/stark-backend.git", tag = "v2.0.0", default-features = false }
+openvm-circuit-primitives = { git = "https://github.com/xxuejie/openvm.git", rev = "2c97976209bdb06c994990581a3b64ab53d1e3f1", default-features = false, optional = true }
+openvm-cuda-backend = { git = "https://github.com/openvm-org/stark-backend.git", tag = "v2.0.0", default-features = false, optional = true }
+openvm-cuda-common = { git = "https://github.com/openvm-org/stark-backend.git", tag = "v2.0.0", default-features = false, optional = true }
 
 # SHA-2 (always needed — guests hash their state into public values).
 openvm-sha2-transpiler = { git = "https://github.com/xxuejie/openvm.git", rev = "2c97976209bdb06c994990581a3b64ab53d1e3f1" }

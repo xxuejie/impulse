@@ -4,6 +4,12 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      cuda_arch:
+        description: "CUDA compute capability (e.g. 89 for RTX 4060 Ti/4090, 86 for RTX 30xx, 80 for A100)"
+        required: false
+        default: "89"
 
 jobs:
   # Native-only determinism guard: fast (~5 min), no cross toolchain.
@@ -97,3 +103,70 @@ jobs:
         run: make demo-regress
       - name: Determinism matrix (quick set)
         run: scripts/verify-matrix.sh
+
+  # CUDA GPU runner build inside Ubuntu 24.04 + CUDA 13.2 container (no GPU
+  # needed on the CI runner; links against the CUDA driver stub and uploads
+  # the resulting binary as a workflow artifact).
+  runner-cuda:
+    runs-on: ubuntu-24.04
+    env:
+      CUDA_IMAGE: nvidia/cuda:13.2.0-devel-ubuntu24.04
+      CUDA_ARCH: ${{ inputs.cuda_arch || '89' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for CUDA container and build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Resolve Rust paths & install pinned toolchain
+        run: |
+          CARGO_DIR="${CARGO_HOME:-$HOME/.cargo}"
+          RUSTUP_DIR="${RUSTUP_HOME:-$HOME/.rustup}"
+          echo "CARGO_DIR=$CARGO_DIR" >> "$GITHUB_ENV"
+          echo "RUSTUP_DIR=$RUSTUP_DIR" >> "$GITHUB_ENV"
+          (cd runner && rustup show active-toolchain)
+      - name: Cache Cargo & CUDA target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.CARGO_DIR }}/registry/index
+            ${{ env.CARGO_DIR }}/registry/cache
+            ${{ env.CARGO_DIR }}/git/db
+            runner/target-cuda
+          key: runner-cuda-${{ env.CUDA_ARCH }}-${{ hashFiles('runner/Cargo.lock', 'runner/rust-toolchain.toml') }}
+          restore-keys: |
+            runner-cuda-${{ env.CUDA_ARCH }}-
+      - name: Fetch Cargo dependencies
+        run: cargo fetch --manifest-path runner/Cargo.toml
+      - name: Build CUDA runner in Docker
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/runner/target-cuda"
+          docker run --rm \
+            -u "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/work" \
+            -v "$CARGO_DIR:/cargo" \
+            -v "$RUSTUP_DIR:/rustup" \
+            -w /work/runner \
+            -e CARGO_HOME=/cargo \
+            -e RUSTUP_HOME=/rustup \
+            -e CARGO_TARGET_DIR=/work/runner/target-cuda \
+            -e CUDA_ARCH="$CUDA_ARCH" \
+            -e CUDA_PATH=/usr/local/cuda \
+            -e RUSTFLAGS="-L native=/usr/local/cuda/lib64/stubs" \
+            -e CARGO_PROFILE_RELEASE_DEBUG=0 \
+            -e CARGO_PROFILE_RELEASE_LTO=thin \
+            -e CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+            -e PATH="/cargo/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+            "$CUDA_IMAGE" \
+            bash -c '
+              set -euo pipefail
+              cargo build --release --offline --no-default-features --features zfinx,cuda
+              ldd /work/runner/target-cuda/release/impulse-runner
+              ls -lh /work/runner/target-cuda/release/impulse-runner
+            '
+      - name: Upload CUDA runner artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: impulse-runner-zfinx-cuda-sm${{ env.CUDA_ARCH }}
+          path: runner/target-cuda/release/impulse-runner
+          retention-days: 14

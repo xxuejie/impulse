@@ -52,18 +52,24 @@ use openvm_stark_backend::{StarkEngine, SystemParams};
 use openvm_stark_sdk::config::baby_bear_poseidon2::{
     BabyBearPoseidon2Config, BabyBearPoseidon2CpuEngine,
 };
+#[cfg(feature = "cuda")]
+use openvm_cuda_backend::BabyBearPoseidon2GpuEngine;
 use openvm_stark_sdk::p3_baby_bear::BabyBear;
 use openvm_transpiler::{elf::Elf, openvm_platform::memory::MEM_SIZE, transpiler::Transpiler, FromElf};
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
-#[cfg(feature = "softfloat")]
+#[cfg(all(feature = "softfloat", not(feature = "cuda")))]
 use openvm_sha2_circuit::{Sha2Rv32Config, Sha2Rv32CpuBuilder};
+#[cfg(all(feature = "softfloat", feature = "cuda"))]
+use openvm_sha2_circuit::{Sha2Rv32Config, Sha2Rv32GpuBuilder};
 
 #[cfg(any(feature = "zfinx", feature = "f"))]
 mod config;
-#[cfg(any(feature = "zfinx", feature = "f"))]
-use config::{Rv32FSha2CpuBuilder, Rv32FSha2Config};
+#[cfg(all(any(feature = "zfinx", feature = "f"), not(feature = "cuda")))]
+use config::{Rv32FSha2Config, Rv32FSha2CpuBuilder};
+#[cfg(all(any(feature = "zfinx", feature = "f"), feature = "cuda"))]
+use config::{Rv32FSha2Config, Rv32FSha2GpuBuilder};
 #[cfg(any(feature = "zfinx", feature = "f"))]
 use openvm_rv32f_transpiler::Rv32FTranspilerExtension;
 
@@ -117,8 +123,15 @@ fn enlarge_public_values(system: &mut SystemConfig2) {
 use openvm_circuit::arch::SystemConfig as SystemConfig2;
 
 /// Build the VM (keygen) and prove the program; returns the artifact.
-fn prove_guest(exe: VmExe<F>, streams: Streams<F>) -> eyre::Result<ProofFile> {
+fn prove_guest(
+    exe: VmExe<F>,
+    streams: Streams<F>,
+    max_memory_gib: Option<f64>,
+) -> eyre::Result<ProofFile> {
+    #[cfg(not(feature = "cuda"))]
     let engine: BabyBearPoseidon2CpuEngine = BabyBearPoseidon2CpuEngine::new(vm_system_params());
+    #[cfg(feature = "cuda")]
+    let engine = BabyBearPoseidon2GpuEngine::new(vm_system_params());
 
     #[cfg(feature = "softfloat")]
     let mut config = Sha2Rv32Config::default();
@@ -128,10 +141,37 @@ fn prove_guest(exe: VmExe<F>, streams: Streams<F>) -> eyre::Result<ProofFile> {
     let mut config = Rv32FSha2Config::new_f();
     enlarge_public_values(&mut config.system);
 
-    #[cfg(feature = "softfloat")]
+    let effective_max_memory_gib = max_memory_gib.or_else(|| {
+        std::env::var("OPENVM_MAX_MEMORY_GIB")
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+    });
+    if let Some(gib) = effective_max_memory_gib {
+        config.system.segmentation_max_memory = (gib * (1u64 << 30) as f64) as usize;
+    } else if cfg!(feature = "cuda") {
+        // Default 10 GiB segment budget for 16 GB GPUs (OpenVM's default 15 GiB targets 24 GB).
+        config.system.segmentation_max_memory = 10 << 30;
+    }
+
+    #[cfg(feature = "cuda")]
+    println!(
+        "[backend] CUDA GPU (segmentation_max_memory = {:.2} GiB)",
+        config.system.segmentation_max_memory as f64 / (1u64 << 30) as f64
+    );
+    #[cfg(not(feature = "cuda"))]
+    println!(
+        "[backend] CPU (segmentation_max_memory = {:.2} GiB)",
+        config.system.segmentation_max_memory as f64 / (1u64 << 30) as f64
+    );
+
+    #[cfg(all(feature = "softfloat", not(feature = "cuda")))]
     let builder = Sha2Rv32CpuBuilder;
-    #[cfg(any(feature = "zfinx", feature = "f"))]
+    #[cfg(all(feature = "softfloat", feature = "cuda"))]
+    let builder = Sha2Rv32GpuBuilder;
+    #[cfg(all(any(feature = "zfinx", feature = "f"), not(feature = "cuda")))]
     let builder = Rv32FSha2CpuBuilder;
+    #[cfg(all(any(feature = "zfinx", feature = "f"), feature = "cuda"))]
+    let builder = Rv32FSha2GpuBuilder;
 
     let (vm, pk) = VirtualMachine::new_with_keygen(engine, builder, config)
         .with_context(|| "VM keygen failed")?;
@@ -278,20 +318,34 @@ fn main() -> eyre::Result<()> {
     } else {
 
     let mut input_path: Option<String> = None;
+    let mut max_memory_gib: Option<f64> = None;
     let mut rest: Vec<String> = Vec::new();
-    let mut skip_next = false;
+    let mut expect_flag: Option<&str> = None;
     for a in args.iter().skip(1) {
-        if skip_next {
-            input_path = Some(a.clone());
-            skip_next = false;
+        if let Some(flag) = expect_flag.take() {
+            match flag {
+                "--input" => input_path = Some(a.clone()),
+                "--max-memory-gib" => {
+                    let v: f64 = a
+                        .parse()
+                        .with_context(|| format!("invalid --max-memory-gib value: {a}"))?;
+                    if v <= 0.0 {
+                        return Err(eyre::eyre!("--max-memory-gib must be positive"));
+                    }
+                    max_memory_gib = Some(v);
+                }
+                _ => unreachable!(),
+            }
         } else if a == "--input" {
-            skip_next = true;
+            expect_flag = Some("--input");
+        } else if a == "--max-memory-gib" {
+            expect_flag = Some("--max-memory-gib");
         } else {
             rest.push(a.clone());
         }
     }
-    if skip_next {
-        return Err(eyre::eyre!("--input requires a file argument"));
+    if let Some(flag) = expect_flag {
+        return Err(eyre::eyre!("{flag} requires an argument"));
     }
     let prove = rest.iter().any(|a| a == "prove");
     let elf_path = rest
@@ -394,7 +448,7 @@ fn main() -> eyre::Result<()> {
         println!("\n=== Proving (this may take a while) ===");
         let t = Instant::now();
 
-        let file = prove_guest(exe.clone(), make_streams()?)?;
+        let file = prove_guest(exe.clone(), make_streams()?, max_memory_gib)?;
         let prove_secs = t.elapsed().as_secs_f64();
 
         let artifact_path = format!("{elf_path}.proof");
@@ -420,12 +474,13 @@ fn main() -> eyre::Result<()> {
             ));
         }
 
-        // Peak memory: VmPeak from /proc (Linux) or getrusage's maxrss (macOS, in bytes there).
+        // Peak physical RSS: VmHWM from /proc (Linux — avoids CUDA VPMM's 8 TB virtual
+        // reservation in VmPeak) or getrusage's maxrss (macOS, in bytes there).
         let vm_peak_kb: u64 = std::fs::read_to_string("/proc/self/status")
             .ok()
             .and_then(|s| {
                 s.lines()
-                    .find(|l| l.starts_with("VmPeak:"))
+                    .find(|l| l.starts_with("VmHWM:"))
                     .and_then(|l| l.split_whitespace().nth(1).and_then(|n| n.parse().ok()))
             })
             .unwrap_or_else(|| {
