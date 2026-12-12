@@ -150,28 +150,36 @@ with `cuda`**:
 
 - **Persistent baseline**: < 1 GiB (CUDA context + proving key + cached
   program trace).
-- **Memory Merkle tree phase**: ~4.6 GiB peak (512 MiB `initial_memory`
-  + 4.0 GiB `MemoryMerkleSubTree`), dropped immediately before executor
+- **Memory Merkle tree phase (~4.8 GiB hard VRAM floor)**: ~4.6 GiB
+  (512 MiB `initial_memory` + 4.0 GiB `MemoryMerkleSubTree`) plus
+  ~0.2 GiB CUDA context/PK, dropped immediately before executor
   tracegen and STARK proving so VPMM reuses those physical pages.
+  Because of this floor, setting `--max-memory-gib` below `4` will not
+  reduce peak VRAM further without shrinking `RV32_MEMORY_AS` (and
+  `GUEST_STACK_TOP`, currently 400 MiB).
 - **STARK proving phase**: bounded cleanly by `--max-memory-gib`;
-  actual `nvidia-smi` peak tracks the configured GiB budget very
-  closely (`10.0 GiB` budget → `9.74 GiB` actual peak; `13.0 GiB` budget
-  → `13.00 GiB` actual peak).
+  above the ~4.8 GiB floor, actual `nvidia-smi` peak tracks the
+  configured GiB budget very closely (`6.0` → `6.19 GiB`, `8.0` →
+  `7.86 GiB`, `10.0` → `9.74 GiB`, `13.0` → `13.00 GiB`).
 
 ### Benchmark: RTX 4060 Ti 16 GB
 
 Measured on `arena_guest` (`zfinx`, `tbo-arena-core 0.2.0`) with
 `arena_20261203-052739_Player1Wins.bin` (**2,050 ticks @ 60 Hz, 4,100
-commands, 405,503,412 guest instructions**):
+commands, 405,503,412 guest instructions**; host RSS `VmHWM` stays at
+~0.9–1.1 GB across all GPU runs):
 
 | Backend | `--max-memory-gib` | Segments | Proving Time | Throughput | Peak VRAM | Proof Size | CPU Verify |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | CPU (i5-11500, 6c/12t) | 15.0 | 77 | ~4 h | ~28k instr/s | — | 15.6 MB | 0.87 s |
+| RTX 4060 Ti 16 GB | 4.0 | 191 | 276.4 s (4m 36s) | ~1.47M instr/s | 4.79 GiB | 26.1 MB | 2.24 s |
+| RTX 4060 Ti 16 GB | 6.0 | 129 | 264.1 s (4m 24s) | ~1.54M instr/s | 6.19 GiB | 20.6 MB | 1.59 s |
+| RTX 4060 Ti 16 GB | 8.0 | 96 | 240.3 s (4m 00s) | ~1.69M instr/s | 7.86 GiB | 17.2 MB | 1.25 s |
 | **RTX 4060 Ti 16 GB** | **10.0** | **80** | **238.0 s (3m 58s)** | **~1.70M instr/s** | **9.74 GiB** | **15.9 MB** | **0.90 s** |
 | RTX 4060 Ti 16 GB | 13.0 | 64 | 248.0 s (4m 08s) | ~1.63M instr/s | 13.00 GiB | 14.6 MB | 0.92 s |
 
 Per-segment breakdown on a representative physics segment (segment 5,
-`2.82 s` total):
+`2.82 s` total at `10.0 GiB`):
 
 - GPU STARK proving (`stark_prove_excluding_trace`): **`1.88 s`** (67%)
   — `commit` 377 ms, `LogUp GKR + zerocheck` 1.15 s,
@@ -179,15 +187,21 @@ Per-segment breakdown on a representative physics segment (segment 5,
 - Memory H2D + preflight + all tracegen (including all 14 hybrid CPU
   `Rv32F` chips + GPU transpose): **`0.94 s`** (33%).
 
-### Recommendation for RTX 4060 Ti 16 GB
+### Recommendations by GPU VRAM
 
-Use **`--max-memory-gib 10`** (the default for `cuda` builds):
-
-- Peaks at **~9.7 GiB VRAM**, leaving **>6 GiB** of safety margin on
-  16 GB cards.
-- **Faster than `13 GiB`** (`238 s` vs `248 s`, ~60× faster than CPU):
-  at `10 GiB`, the dominant RV32IM chips sit cleanly below the `2^21`
-  trace-height boundary instead of spilling into `2^22` with extra
-  power-of-two padding.
-- Only raise to `12`–`13 GiB` if minimizing segment count / proof file
-  size (`14.6 MB` vs `15.9 MB`) matters more than proving time.
+- **6 GB GPU**: `--max-memory-gib 4` — peaks at **4.79 GiB** (right at
+  the ~4.8 GiB Merkle-tree floor, ~1.2 GiB headroom), only +16% slower
+  than `10 GiB` (best run headless or with minimal desktop VRAM usage).
+- **8 GB GPU**: `--max-memory-gib 6` — peaks at **6.19 GiB** (~1.8 GiB
+  headroom), only +11% slower than `10 GiB`.
+- **10–12 GB GPU**: `--max-memory-gib 8` — peaks at **7.86 GiB**,
+  within 1% of peak speed (`240.3 s` vs `238.0 s`).
+- **RTX 4060 Ti 16 GB** (and 16–24 GB GPUs): **`--max-memory-gib 10`**
+  (the default for `cuda` builds) — peaks at **9.74 GiB** (>6 GiB
+  headroom on 16 GB) and is the fastest overall (`238.0 s`, ~60× faster
+  than CPU). At `10 GiB`, the dominant RV32IM chips sit cleanly below
+  the `2^21` trace-height boundary instead of spilling into `2^22` with
+  extra power-of-two padding (which is why `13 GiB` is slightly slower
+  at `248.0 s`). Only raise to `12`–`13 GiB` if minimizing segment
+  count / proof size (`14.6 MB` vs `15.9 MB`) matters more than wall
+  time.
